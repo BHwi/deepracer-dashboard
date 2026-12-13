@@ -118,23 +118,35 @@
               <label class="chk"><input type="checkbox" id="r-follow"> 최신 따라가기</label>
             </div>
             <p id="m-info" class="mapinfo"></p>
-            <section id="m-policy" hidden aria-labelledby="m-policy-title">
-              <h3 id="m-policy-title">행동 확률</h3>
-              <div class="scrub">
-                <label for="m-step">주행 스텝</label>
-                <input type="range" id="m-step" min="1" max="1" value="1">
-                <output id="m-step-out" for="m-step">1</output>
-              </div>
-              <p id="m-policy-note" class="note"></p>
-              <div id="m-policy-details">
-                <p id="m-policy-action" class="note"></p>
+          </div>
+          <div class="telecol"><div id="tele"></div><p class="note">그래프를 누르면 그 iteration이 선택되고, 왼쪽 지도에서 그때의 평가 주행이 재생됩니다. 그래프 아래쪽의 주황 눈금은 best 모델이 나온 iteration입니다.</p></div>
+          <section id="m-policy" hidden aria-labelledby="m-policy-title">
+            <h3 id="m-policy-title">행동 확률</h3>
+            <div class="scrub">
+              <label for="m-step">주행 스텝</label>
+              <input type="range" id="m-step" min="1" max="1" value="1">
+              <output id="m-step-out" for="m-step">1</output>
+            </div>
+            <p id="m-policy-note" class="note"></p>
+            <div id="m-policy-details">
+              <p id="m-policy-action" class="note"></p>
+              <div class="policy-distributions">
                 <div class="policy-table-wrap">
                   <table id="m-policy-table" aria-label="조향각과 목표 속도별 행동 확률"></table>
                 </div>
+                <div class="policy-marginals">
+                  <section aria-labelledby="m-policy-angle-title">
+                    <h4 id="m-policy-angle-title">조향각별 확률</h4>
+                    <ul id="m-policy-angle"></ul>
+                  </section>
+                  <section aria-labelledby="m-policy-speed-title">
+                    <h4 id="m-policy-speed-title">목표 속도별 확률</h4>
+                    <ul id="m-policy-speed"></ul>
+                  </section>
+                </div>
               </div>
-            </section>
-          </div>
-          <div class="telecol"><div id="tele"></div><p class="note">그래프를 누르면 그 iteration이 선택되고, 왼쪽 지도에서 그때의 평가 주행이 재생됩니다. 그래프 아래쪽의 주황 눈금은 best 모델이 나온 iteration입니다.</p></div>
+            </div>
+          </section>
         </div>
 
         <div class="lower">

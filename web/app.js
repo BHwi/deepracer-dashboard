@@ -566,6 +566,19 @@ function renderActionProbs() {
     ...speeds.map(speed => h('td', { class: 'policy-total' }, fmt(speedTotals.get(speed)))),
     h('td', { class: 'policy-total' }, fmt(probabilities.reduce((sum, p) => sum + p, 0))));
   $('#m-policy-table').replaceChildren(h('thead', {}, header), h('tbody', {}, ...rows), h('tfoot', {}, totals));
+  const renderMarginal = (list, totals, unit, selectedValue) => {
+    list.replaceChildren(...Array.from(totals, ([value, probability]) => {
+      const label = `${value}${unit}`;
+      const chosen = value === selectedValue;
+      return h('li', { class: chosen ? 'chosen' : '' },
+        h('span', {}, label, chosen ? h('small', {}, ' 선택') : null),
+        h('span', { class: 'prob-track', 'aria-hidden': 'true' },
+          h('span', { style: `width: ${Math.min(100, 100 * probability)}%` })),
+        h('span', { class: 'prob-value' }, fmt(probability)));
+    }));
+  };
+  renderMarginal($('#m-policy-angle'), angleTotals, '°', command.steering_angle);
+  renderMarginal($('#m-policy-speed'), speedTotals, ' m/s', command.speed);
 }
 
 async function maybeUsage(last) {
