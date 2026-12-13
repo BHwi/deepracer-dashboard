@@ -82,14 +82,18 @@ def write_status(run_dir, **kw):
     os.replace(path + ".tmp", path)
 
 
-def run_episode(env, agent, start_idx, deterministic, it, ep_no, trace_rows=None, viewer=None, label=""):
+def run_episode(env, agent, start_idx, deterministic, it, ep_no, trace_rows=None, viewer=None, label="",
+                *, record_action_probs=False):
     """에피소드 1개 실행. returns (rollout dict, summary dict)."""
     obs = env.reset(start_idx)
     O, A, R = [], [], []
     if viewer:
         viewer.begin_episode()
     while True:
-        a = agent.act(obs, deterministic)
+        if record_action_probs:
+            a, action_probs = agent.act_with_probs(obs, deterministic)
+        else:
+            a = agent.act(obs, deterministic)
         o2, r, done, info = env.step(a)
         O.append(obs)
         A.append(a)
@@ -100,6 +104,8 @@ def run_episode(env, agent, start_idx, deterministic, it, ep_no, trace_rows=None
                                round(env.steer, 2), round(env.speed, 3), a, round(r, 4), round(env.progress, 3),
                                int(p["all_wheels_on_track"]), p["closest_waypoints"][0],
                                round(p["distance_from_center"], 4), info["status"] if done else "running"])
+            if record_action_probs:
+                trace_rows[-1].append(json.dumps(action_probs.tolist(), separators=(",", ":")))
         if viewer:
             viewer.update_step(r, label)
         obs = o2
@@ -193,7 +199,7 @@ def main():
     f_me = open(os.path.join(run_dir, "metrics.csv"), "w", newline="", encoding="utf-8")
     w_tr, w_ev, w_ep, w_me = (csv.writer(f) for f in (f_tr, f_ev, f_ep, f_me))
     w_tr.writerow(TRACE_COLS)
-    w_ev.writerow(TRACE_COLS)
+    w_ev.writerow([*TRACE_COLS, "action_probs"])
     w_ep.writerow(EP_COLS)
     w_me.writerow(METRIC_COLS)
 
@@ -234,7 +240,7 @@ def main():
             for k in range(n_eval):
                 rows = []
                 ev_start = int(track.n * k / n_eval)          # 평가 출발 위치를 트랙에 고르게 분산
-                _, s = run_episode(env_eval, agent, ev_start, True, it, ep_no + k + 1, rows)
+                _, s = run_episode(env_eval, agent, ev_start, True, it, ep_no + k + 1, rows, record_action_probs=True)
                 w_ev.writerows(rows)
                 ev.append(s)
                 w_ep.writerow(["eval", it, ep_no + k + 1, ev_start, s["steps"], round(s["total_reward"], 3), round(s["progress"], 2),

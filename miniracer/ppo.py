@@ -160,10 +160,15 @@ class PPOAgent:
         return softmax(logits[0])
 
     def act(self, obs, deterministic=False):
+        action, _ = self.act_with_probs(obs, deterministic)
+        return action
+
+    def act_with_probs(self, obs, deterministic=False):
         p = self.probs(obs)
         if deterministic:
-            return int(np.argmax(p))
-        return int(min(np.searchsorted(np.cumsum(p), self.rng.random()), self.n_actions - 1))
+            return int(np.argmax(p)), p
+        action = min(np.searchsorted(np.cumsum(p), self.rng.random()), self.n_actions - 1)
+        return int(action), p
 
     # ------------------------------------------------------------------ 학습
     def update(self, episodes):

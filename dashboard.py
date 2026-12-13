@@ -35,6 +35,7 @@ from urllib.parse import quote, parse_qs, urlparse
 
 import numpy as np
 
+from miniracer.env import load_action_space
 from miniracer.playback import play_trajectories
 from miniracer.ppo import DEFAULT_HP, load_hyperparameters
 from miniracer.track import Track, list_tracks
@@ -251,7 +252,14 @@ def api_replay(name, iteration):
                     "lap_time": round(steps / 15.0, 2) if status == "lap_complete" else None,
                     "x": np.round(tr["x"][sel], 3), "y": np.round(tr["y"][sel], 3), "speed": np.round(tr["speed"][sel], 2),
                     "steer": np.round(tr["steering_angle"][sel], 1), "progress_t": np.round(np.minimum(tr["progress"][sel], 100), 1)})
-    return {"iteration": iteration, "episodes": eps}
+        if "action_probs" in tr:
+            eps[-1]["actions"] = tr["action"][sel].astype(int)
+            eps[-1]["action_probs"] = [json.loads(value) for value in tr["action_probs"][sel]]
+    replay = {"iteration": iteration, "episodes": eps}
+    if "action_probs" in tr:
+        actions = load_action_space(os.path.join(d, "model_metadata.json"))
+        replay["action_space"] = [{"steering_angle": angle, "speed": speed} for angle, speed in actions]
+    return replay
 
 
 def api_heat(name):

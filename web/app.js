@@ -485,6 +485,7 @@ async function loadMapData() {
         S.replayKey = key;
         const rp = await api(`/api/replay?name=${encodeURIComponent(S.active)}&iteration=${S.selIt}`);
         if (S.replayKey !== key) return;
+        S.replayMeta = rp;
         MAP.setReplay(rp.episodes); renderEpButtons(rp);
       }
     } else if (S.layer === 'heat' && Date.now() - S.heatAt > 12000) {
@@ -502,10 +503,11 @@ function renderEpButtons(rp) {
     b.addEventListener('click', () => { MAP.pick(i); });
     box.append(b);
   });
-  S.replayMeta = rp; updateMapInfo(MAP.idx);
+  updateMapInfo(MAP.idx);
 }
 function updateMapInfo(i) {
   $$('#m-eps button').forEach((b, k) => b.classList.toggle('on', k === i));
+  renderActionProbs();
   const rp = S.replayMeta; if (S.layer !== 'replay') return;
   const box = $('#m-info'); box.replaceChildren();
   if (!rp || !rp.episodes.length) { box.textContent = '이 iteration 의 평가 주행 기록이 아직 없습니다.'; return; }
@@ -513,6 +515,57 @@ function updateMapInfo(i) {
   box.append(h('span', {}, h('b', {}, `iteration ${rp.iteration}`), ' 평가 주행'), h('span', {}, h('b', {}, END_KO[ep.status] || ep.status)),
     h('span', {}, `진행률 ${ep.progress.toFixed(0)}%`), ep.lap_time != null ? h('span', {}, `랩타임 ${ep.lap_time.toFixed(2)}초`) : null,
     h('span', {}, `${ep.steps} 스텝`), h('span', {}, '궤적 색: 느림(하늘)에서 빠름(주황), 0에서 최고 속도 기준'));
+}
+
+function renderActionProbs() {
+  const ep = MAP.eps[MAP.idx];
+  const actions = S.replayMeta?.action_space;
+  const panel = $('#m-policy');
+  panel.hidden = S.layer !== 'replay' || !ep?.action_probs || !actions;
+  if (panel.hidden) return;
+  const step = Math.floor(MAP.t);
+  const slider = $('#m-step');
+  slider.max = ep.steps;
+  slider.value = step + 1;
+  $('#m-step-out').textContent = step + 1;
+  $('#m-policy-note').textContent = MAP.playing ? '일시정지하거나 스텝을 선택하면 행동 확률을 볼 수 있습니다.' : '';
+  const details = $('#m-policy-details');
+  details.hidden = MAP.playing;
+  if (details.hidden) return;
+  const selected = ep.actions[step];
+  const probabilities = ep.action_probs[step];
+  const command = actions[selected];
+  const fmt = probability => `${(100 * probability).toFixed(1)}%`;
+  const angles = [...new Set(actions.map(action => action.steering_angle))].sort((a, b) => a - b);
+  const speeds = [...new Set(actions.map(action => action.speed))].sort((a, b) => a - b);
+  const cells = new Map();
+  const angleTotals = new Map(angles.map(angle => [angle, 0]));
+  const speedTotals = new Map(speeds.map(speed => [speed, 0]));
+  actions.forEach(({ steering_angle: angle, speed }, id) => {
+    const key = `${angle}:${speed}`;
+    const p = probabilities[id];
+    cells.set(key, (cells.get(key) ?? 0) + p);
+    angleTotals.set(angle, angleTotals.get(angle) + p);
+    speedTotals.set(speed, speedTotals.get(speed) + p);
+  });
+  $('#m-policy-action').replaceChildren(
+    h('b', {}, '선택한 명령 '), `${command.steering_angle}° · ${command.speed} m/s (${fmt(probabilities[selected])})`,
+    h('br'), h('b', {}, '스텝 후 차량 '), `${ep.steer[step]}° · ${ep.speed[step]} m/s`,
+  );
+  const header = h('tr', {}, h('th', { scope: 'col' }, '조향각 / 목표 속도'),
+    ...speeds.map(speed => h('th', { scope: 'col' }, `${speed} m/s`)), h('th', { scope: 'col' }, '각도 합계'));
+  const rows = angles.map(angle => h('tr', {}, h('th', { scope: 'row' }, `${angle}°`),
+    ...speeds.map(speed => {
+      const p = cells.get(`${angle}:${speed}`);
+      const chosen = angle === command.steering_angle && speed === command.speed;
+      return h('td', { class: chosen ? 'chosen' : '' }, p === undefined ? '—' : fmt(p),
+        chosen ? h('small', {}, '선택') : null);
+    }),
+    h('td', { class: 'policy-total' }, fmt(angleTotals.get(angle)))));
+  const totals = h('tr', {}, h('th', { scope: 'row' }, '속도 합계'),
+    ...speeds.map(speed => h('td', { class: 'policy-total' }, fmt(speedTotals.get(speed)))),
+    h('td', { class: 'policy-total' }, fmt(probabilities.reduce((sum, p) => sum + p, 0))));
+  $('#m-policy-table').replaceChildren(h('thead', {}, header), h('tbody', {}, ...rows), h('tfoot', {}, totals));
 }
 
 async function maybeUsage(last) {
@@ -561,6 +614,7 @@ function setLayer(l) {
   $$('#layerseg button').forEach(b => b.classList.toggle('on', b.dataset.layer === l));
   $('.mapctl').hidden = l !== 'replay';
   if (l === 'replay') { S.replayKey = ''; updateMapInfo(MAP.idx); }
+  else renderActionProbs();
   loadMapData();
 }
 
@@ -744,7 +798,19 @@ async function init() {
   $$('.grouphead').forEach(b => b.addEventListener('click', () => { const p = b.closest('.group').dataset.group; expandGroup(p, b.getAttribute('aria-expanded') !== 'true'); }));
   { const st = groupState(); expandGroup('mr', st.mr, false); expandGroup('dr', st.dr, false); }
   $$('#layerseg button').forEach(b => b.addEventListener('click', () => setLayer(b.dataset.layer)));
-  $('#m-play').addEventListener('click', () => { MAP.playing = !MAP.playing; $('#m-play').textContent = MAP.playing ? '일시정지' : '재생'; });
+  $('#m-play').addEventListener('click', () => {
+    MAP.playing = !MAP.playing;
+    $('#m-play').textContent = MAP.playing ? '일시정지' : '재생';
+    renderActionProbs();
+  });
+  $('#m-step').addEventListener('input', ev => {
+    MAP.playing = false;
+    MAP.t = Number(ev.target.value) - 1;
+    MAP.hold = 0;
+    $('#m-play').textContent = '재생';
+    MAP.draw();
+    renderActionProbs();
+  });
   $('#d-play').addEventListener('click', () => { DMAP.playing = !DMAP.playing; $('#d-play').textContent = DMAP.playing ? '일시정지' : '재생'; });
   $('#m-speed').addEventListener('change', e => { MAP.mul = Number(e.target.value); DMAP.mul = Number(e.target.value); });
   if (REDUCE) { $('#m-play').textContent = '재생'; $('#d-play').textContent = '재생'; }

@@ -149,6 +149,14 @@ button.quiet:hover { border-color: var(--muted); }
 .mapinfo { margin: 10px 0 0; min-height: 3em; font-size: 13px; color: var(--muted); }
 .mapinfo b { color: var(--asphalt); font-weight: 600; }
 .mapinfo span { margin-right: 14px; white-space: nowrap; }
+#m-policy .scrub { grid-template-columns: auto minmax(0, 1fr) 4ch; }
+.policy-table-wrap { margin-top: 9px; overflow-x: auto; }
+#m-policy-table { width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+#m-policy-table th, #m-policy-table td { padding: 5px 7px; white-space: nowrap; }
+#m-policy-table td { text-align: right; }
+#m-policy-table .chosen { background: #DDF4E9; color: #075A43; font-weight: 700; }
+#m-policy-table .chosen small { display: block; }
+#m-policy-table .policy-total { background: var(--page); font-weight: 600; }
 
 .panel { margin-bottom: 10px; }
 .phead { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 12.5px; }
