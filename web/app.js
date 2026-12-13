@@ -166,6 +166,7 @@ class MapView {
   constructor(canvas) {
     this.cv = canvas; this.track = null; this.layer = 'replay'; this.eps = []; this.idx = 0; this.t = 0; this.hold = 0;
     this.playing = !REDUCE; this.mul = 2; this.heat = null; this.base = document.createElement('canvas'); this.onEpisode = null; this.vmin = 0; this.vmax = 1;
+    this.onStep = null; this.onEnd = null;
     this.lastTs = performance.now();
     window.addEventListener('resize', () => this.resize());
     const loop = now => { requestAnimationFrame(loop); const dt = Math.min(0.1, (now - this.lastTs) / 1000); this.lastTs = now; this._tick(dt); };
@@ -210,16 +211,23 @@ class MapView {
   pick(i) { this.idx = i; this._restart(); }
   _restart() {
     this.t = 0; this.hold = 0;
-    if (REDUCE && this.eps[this.idx]) this.t = this.eps[this.idx].x.length - 1;
+    if (this.onEnd) this.playing = false;
+    else if (REDUCE && this.eps[this.idx]) this.t = this.eps[this.idx].x.length - 1;
     if (this.onEpisode) this.onEpisode(this.idx);
     this.draw();
   }
   _tick(dt) {
     if (this.layer !== 'replay' || !this.eps.length || !this.playing || !this.cv.offsetParent) return;
+    const previousStep = Math.floor(this.t);
     const n = this.eps[this.idx].x.length;
     if (this.t >= n - 1) { this.hold += dt; if (this.hold > 1.0) { this.t = 0; this.hold = 0; } }
     else this.t = Math.min(n - 1, this.t + dt * 15 * this.mul);
     this.draw();
+    if (Math.floor(this.t) !== previousStep) this.onStep?.();
+    if (this.onEnd && this.t >= n - 1) {
+      this.playing = false;
+      this.onEnd();
+    }
   }
   draw() {
     if (!this.track || !this.W) return;
@@ -507,6 +515,7 @@ function renderEpButtons(rp) {
 }
 function updateMapInfo(i) {
   $$('#m-eps button').forEach((b, k) => b.classList.toggle('on', k === i));
+  updateReplayButton();
   renderActionProbs();
   const rp = S.replayMeta; if (S.layer !== 'replay') return;
   const box = $('#m-info'); box.replaceChildren();
@@ -527,11 +536,9 @@ function renderActionProbs() {
   const slider = $('#m-step');
   slider.max = ep.steps;
   slider.value = step + 1;
-  $('#m-step-out').textContent = step + 1;
-  $('#m-policy-note').textContent = MAP.playing ? '일시정지하거나 스텝을 선택하면 행동 확률을 볼 수 있습니다.' : '';
-  const details = $('#m-policy-details');
-  details.hidden = MAP.playing;
-  if (details.hidden) return;
+  $('#m-step-out').textContent = `${step + 1} / ${ep.steps}`;
+  $('#m-prev-step').disabled = step === 0;
+  $('#m-next-step').disabled = step === ep.steps - 1;
   const selected = ep.actions[step];
   const probabilities = ep.action_probs[step];
   const command = actions[selected];
@@ -558,8 +565,8 @@ function renderActionProbs() {
     ...speeds.map(speed => {
       const p = cells.get(`${angle}:${speed}`);
       const chosen = angle === command.steering_angle && speed === command.speed;
-      return h('td', { class: chosen ? 'chosen' : '' }, p === undefined ? '—' : fmt(p),
-        chosen ? h('small', {}, '선택') : null);
+      return h('td', chosen ? { class: 'chosen', 'aria-label': `${fmt(p)} 선택` } : {},
+        p === undefined ? '—' : fmt(p));
     }),
     h('td', { class: 'policy-total' }, fmt(angleTotals.get(angle)))));
   const totals = h('tr', {}, h('th', { scope: 'row' }, '속도 합계'),
@@ -579,6 +586,25 @@ function renderActionProbs() {
   };
   renderMarginal($('#m-policy-angle'), angleTotals, '°', command.steering_angle);
   renderMarginal($('#m-policy-speed'), speedTotals, ' m/s', command.speed);
+}
+
+function updateReplayButton() {
+  const button = $('#m-play');
+  const episode = MAP.eps[MAP.idx];
+  button.disabled = !episode;
+  button.textContent = MAP.playing ? '일시정지'
+    : episode && MAP.t >= episode.steps - 1 ? '처음부터 재생' : '재생';
+}
+
+function seekReplay(step) {
+  const episode = MAP.eps[MAP.idx];
+  if (!episode) return;
+  MAP.playing = false;
+  MAP.t = Math.max(0, Math.min(step, episode.steps - 1));
+  MAP.hold = 0;
+  MAP.draw();
+  updateReplayButton();
+  renderActionProbs();
 }
 
 async function maybeUsage(last) {
@@ -803,7 +829,11 @@ function buildCharts() {
 
 async function init() {
   MAP = new MapView($('#map')); DMAP = new MapView($('#dmap'));
+  MAP.playing = false;
+  MAP.mul = Number($('#m-speed').value);
   MAP.onEpisode = i => updateMapInfo(i);
+  MAP.onStep = renderActionProbs;
+  MAP.onEnd = updateReplayButton;
   DMAP.onEpisode = () => { if (S.drive) renderDriveTable(); };
   buildCharts();
   $$('.tabs button').forEach(b => b.addEventListener('click', () => gotoProduct(b.dataset.product)));
@@ -812,18 +842,15 @@ async function init() {
   { const st = groupState(); expandGroup('mr', st.mr, false); expandGroup('dr', st.dr, false); }
   $$('#layerseg button').forEach(b => b.addEventListener('click', () => setLayer(b.dataset.layer)));
   $('#m-play').addEventListener('click', () => {
+    const episode = MAP.eps[MAP.idx];
+    if (!episode) return;
+    if (!MAP.playing && MAP.t >= episode.steps - 1) seekReplay(0);
     MAP.playing = !MAP.playing;
-    $('#m-play').textContent = MAP.playing ? '일시정지' : '재생';
-    renderActionProbs();
+    updateReplayButton();
   });
-  $('#m-step').addEventListener('input', ev => {
-    MAP.playing = false;
-    MAP.t = Number(ev.target.value) - 1;
-    MAP.hold = 0;
-    $('#m-play').textContent = '재생';
-    MAP.draw();
-    renderActionProbs();
-  });
+  $('#m-step').addEventListener('input', ev => seekReplay(Number(ev.target.value) - 1));
+  $('#m-prev-step').addEventListener('click', () => seekReplay(Math.floor(MAP.t) - 1));
+  $('#m-next-step').addEventListener('click', () => seekReplay(Math.floor(MAP.t) + 1));
   $('#d-play').addEventListener('click', () => { DMAP.playing = !DMAP.playing; $('#d-play').textContent = DMAP.playing ? '일시정지' : '재생'; });
   $('#m-speed').addEventListener('change', e => { MAP.mul = Number(e.target.value); DMAP.mul = Number(e.target.value); });
   if (REDUCE) { $('#m-play').textContent = '재생'; $('#d-play').textContent = '재생'; }
